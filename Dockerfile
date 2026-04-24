@@ -34,7 +34,9 @@ COPY . .
 COPY --from=frontend-builder /app/web/dist ./web/dist
 
 # Build optimized binary
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+ARG TARGETOS=linux
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -ldflags="-w -s -X main.Version=$(date +%Y%m%d)" \
     -o /jfshare ./cmd/server
 

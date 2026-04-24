@@ -1,4 +1,13 @@
-.PHONY: help dev dev-up dev-down dev-logs dev-shell prod prod-up prod-down prod-logs build clean test
+.PHONY: help dev dev-up dev-down dev-logs dev-shell prod prod-up prod-down prod-logs build clean test build-multiplatform push
+
+# Load .env if present
+-include .env
+export
+
+# Configurable variables
+IMAGE_NAME ?= jellyfin-share
+DATE_TAG ?= $(shell date +%Y%m%d)
+REGISTRY ?=
 
 # Default target
 help:
@@ -16,6 +25,11 @@ help:
 	@echo "  make prod-down   - Stop production"
 	@echo "  make prod-logs   - View production logs"
 	@echo "  make prod-rebuild- Rebuild production image"
+	@echo ""
+	@echo "Build & Push:"
+	@echo "  make build-multiplatform - Build multi-platform image (amd64+arm64)"
+	@echo "  make push                - Push image to registry"
+	@echo "  Override: IMAGE_NAME=jellyfin-share DATE_TAG=YYYYMMDD REGISTRY=your.registry"
 	@echo ""
 	@echo "Utilities:"
 	@echo "  make generate-keys - Generate API keys"
@@ -75,6 +89,22 @@ prod-logs:
 prod-rebuild:
 	docker-compose build --no-cache jfshare
 	docker-compose up -d jfshare
+
+build-multiplatform:
+	docker buildx build --platform linux/amd64,linux/arm64 \
+		-t $(IMAGE_NAME):latest \
+		-t $(IMAGE_NAME):$(DATE_TAG) \
+		$(if $(REGISTRY),-t $(REGISTRY)/$(IMAGE_NAME):latest) \
+		$(if $(REGISTRY),-t $(REGISTRY)/$(IMAGE_NAME):$(DATE_TAG)) \
+		-f Dockerfile .
+
+push:
+	@if [ -z "$(REGISTRY)" ]; then \
+		echo "ERROR: REGISTRY is not set. Usage: make push REGISTRY=your.registry"; \
+		exit 1; \
+	fi
+	docker push $(REGISTRY)/$(IMAGE_NAME):latest
+	docker push $(REGISTRY)/$(IMAGE_NAME):$(DATE_TAG)
 
 # =============================================================================
 # UTILITIES

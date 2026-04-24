@@ -137,20 +137,33 @@ func (p *StreamProxy) buildJellyfinStreamURL(itemID, path, query, playSessionID 
 			params.Set("TranscodingMaxAudioChannels", "2") // stereo downmix when transcoding
 			params.Set("SegmentContainer", "ts")
 
-			// Bitrate caps — client-overridable within a safety ceiling.
-			// Client picks a preset on the share page, we clamp so nobody
-			// can request a 500 Mbps stream by editing the URL.
-			const maxAllowedBitrate = 20000000 // 20 Mbps hard ceiling
-			if vb := params.Get("VideoBitrate"); vb != "" {
-				if n, err := strconv.Atoi(vb); err == nil && n > maxAllowedBitrate {
-					params.Set("VideoBitrate", strconv.Itoa(maxAllowedBitrate))
-				}
+			// Direct Play mode: copy streams as-is (remux only, no GPU).
+			// The frontend sends DirectPlay=true when the user picks the
+			// "Original" quality preset.
+			directPlay := params.Get("DirectPlay") == "true"
+			params.Del("DirectPlay") // not a Jellyfin param
+
+			if directPlay {
+				params.Set("EnableAutoStreamCopy", "true")
+				params.Set("AllowVideoStreamCopy", "true")
+				params.Set("AllowAudioStreamCopy", "true")
+				// No bitrate caps — let Jellyfin remux the original stream.
 			} else {
-				params.Set("VideoBitrate", "8000000")
-			}
-			if mb := params.Get("MaxStreamingBitrate"); mb != "" {
-				if n, err := strconv.Atoi(mb); err == nil && n > maxAllowedBitrate {
-					params.Set("MaxStreamingBitrate", strconv.Itoa(maxAllowedBitrate))
+				// Bitrate caps — client-overridable within a safety ceiling.
+				// Client picks a preset on the share page, we clamp so nobody
+				// can request a 500 Mbps stream by editing the URL.
+				const maxAllowedBitrate = 20000000 // 20 Mbps hard ceiling
+				if vb := params.Get("VideoBitrate"); vb != "" {
+					if n, err := strconv.Atoi(vb); err == nil && n > maxAllowedBitrate {
+						params.Set("VideoBitrate", strconv.Itoa(maxAllowedBitrate))
+					}
+				} else {
+					params.Set("VideoBitrate", "8000000")
+				}
+				if mb := params.Get("MaxStreamingBitrate"); mb != "" {
+					if n, err := strconv.Atoi(mb); err == nil && n > maxAllowedBitrate {
+						params.Set("MaxStreamingBitrate", strconv.Itoa(maxAllowedBitrate))
+					}
 				}
 			}
 			if params.Get("AudioBitrate") == "" {

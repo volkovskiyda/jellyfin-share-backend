@@ -182,6 +182,70 @@ func getResolutionLabel(height int) string {
 	}
 }
 
+// RequestProlongation lets a public visitor of an expired share ask the admin
+// to extend it by one day. Idempotent: returns the existing pending request if
+// one already exists. Rejects revoked or still-active shares.
+func (h *PublicHandler) RequestProlongation(w http.ResponseWriter, r *http.Request) {
+	const defaultMinutes = 1440
+
+	token := chi.URLParam(r, "token")
+
+	share, err := h.db.GetShareByToken(r.Context(), token)
+	if err != nil {
+		slog.Error("failed to get share", "token", token, "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to get share")
+		return
+	}
+	if share == nil {
+		writeError(w, http.StatusNotFound, "share not found")
+		return
+	}
+	if share.IsRevoked() {
+		writeError(w, http.StatusGone, "share is no longer available")
+		return
+	}
+	if !share.IsExpired() {
+		writeError(w, http.StatusConflict, "share is still active")
+		return
+	}
+
+	existing, err := h.db.GetPendingProlongationRequest(r.Context(), share.ID)
+	if err != nil {
+		slog.Error("failed to check pending prolongation", "shareID", share.ID, "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to record request")
+		return
+	}
+	if existing != nil {
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"status":      "pending",
+			"requestedAt": existing.RequestedAt,
+		})
+		return
+	}
+
+	ipHash := middleware.GetIPHash(r.Context())
+	var ipHashPtr *string
+	if ipHash != "" {
+		ipHashPtr = &ipHash
+	}
+
+	req, err := h.db.CreateProlongationRequest(r.Context(), share.ID, defaultMinutes, ipHashPtr)
+	if err != nil {
+		slog.Error("failed to create prolongation request", "shareID", share.ID, "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to record request")
+		return
+	}
+
+	h.db.LogAuditEvent(r.Context(), database.AuditEventShareProlongationRequested, &share.ID, nil, nil, ipHashPtr, map[string]interface{}{
+		"requestedMinutes": defaultMinutes,
+	})
+
+	writeJSON(w, http.StatusCreated, map[string]interface{}{
+		"status":      "pending",
+		"requestedAt": req.RequestedAt,
+	})
+}
+
 func (h *PublicHandler) ValidatePassword(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
 

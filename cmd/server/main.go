@@ -102,7 +102,11 @@ func main() {
 		r.Get("/shares/{id}", adminHandler.GetShare)
 		r.Post("/shares/{id}/revoke", adminHandler.RevokeShare)
 		r.Patch("/shares/{id}", adminHandler.UpdateShare)
+		r.Post("/shares/{id}/prolong", adminHandler.ProlongShare)
 		r.Get("/shares/{id}/analytics", adminHandler.GetShareAnalytics)
+		r.Get("/prolongation-requests", adminHandler.ListProlongationRequests)
+		r.Post("/prolongation-requests/{id}/apply", adminHandler.ApplyProlongationRequest)
+		r.Delete("/prolongation-requests/{id}", adminHandler.DeclineProlongationRequest)
 		r.Get("/stats", adminHandler.GetStats)
 	})
 
@@ -111,6 +115,7 @@ func main() {
 		r.Use(httprate.LimitByIP(cfg.RateLimitRequests, cfg.RateLimitWindow))
 
 		r.Get("/shares/{token}", publicHandler.GetShareInfo)
+		r.Post("/shares/{token}/prolongation-request", publicHandler.RequestProlongation)
 		r.Post("/shares/{token}/password", publicHandler.ValidatePassword)
 		r.Post("/shares/{token}/play", publicHandler.StartPlayback)
 		r.Get("/shares/{token}/episodes", publicHandler.GetShareEpisodes)

@@ -278,6 +278,131 @@ func (h *AdminHandler) UpdateShare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
 }
 
+// ProlongShare extends a share's expiry directly (admin quick-extend), clamping
+// to NOW() so already-expired shares end with a valid future expiry.
+func (h *AdminHandler) ProlongShare(w http.ResponseWriter, r *http.Request) {
+	const defaultMinutes = 1440
+	const maxMinutes = 7 * 24 * 60
+
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid share ID")
+		return
+	}
+
+	var req struct {
+		Minutes *int `json:"minutes,omitempty"`
+	}
+	// Body is optional — ignore decode errors for empty bodies.
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	minutes := defaultMinutes
+	if req.Minutes != nil {
+		minutes = *req.Minutes
+	}
+	if minutes <= 0 {
+		writeError(w, http.StatusBadRequest, "minutes must be positive")
+		return
+	}
+	if minutes > maxMinutes {
+		minutes = maxMinutes
+	}
+
+	if err := h.db.ProlongShare(r.Context(), id, minutes); err != nil {
+		if err == sql.ErrNoRows {
+			writeError(w, http.StatusNotFound, "share not found")
+			return
+		}
+		slog.Error("failed to prolong share", "shareID", id, "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to prolong share")
+		return
+	}
+
+	h.db.LogAuditEvent(r.Context(), database.AuditEventShareProlonged, &id, nil, nil, nil, map[string]interface{}{
+		"minutes": minutes,
+		"source":  "admin_direct",
+	})
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":  "prolonged",
+		"minutes": minutes,
+	})
+}
+
+func (h *AdminHandler) ListProlongationRequests(w http.ResponseWriter, r *http.Request) {
+	includeApplied := r.URL.Query().Get("includeApplied") == "true"
+
+	rows, err := h.db.ListProlongationRequests(r.Context(), includeApplied)
+	if err != nil {
+		slog.Error("failed to list prolongation requests", "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to list prolongation requests")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"requests": rows,
+		"total":    len(rows),
+	})
+}
+
+func (h *AdminHandler) ApplyProlongationRequest(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request ID")
+		return
+	}
+
+	req, err := h.db.ApplyProlongationRequest(r.Context(), id)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			writeError(w, http.StatusNotFound, "prolongation request not found")
+			return
+		}
+		if err == database.ErrProlongationRequestAlreadyApplied {
+			writeError(w, http.StatusConflict, "prolongation request already applied")
+			return
+		}
+		slog.Error("failed to apply prolongation request", "id", id, "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to apply prolongation request")
+		return
+	}
+
+	h.db.LogAuditEvent(r.Context(), database.AuditEventShareProlonged, &req.ShareID, nil, nil, nil, map[string]interface{}{
+		"minutes":   req.RequestedMinutes,
+		"source":    "prolongation_request",
+		"requestId": req.ID.String(),
+	})
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status":    "applied",
+		"shareId":   req.ShareID,
+		"appliedAt": req.AppliedAt.Time,
+	})
+}
+
+func (h *AdminHandler) DeclineProlongationRequest(w http.ResponseWriter, r *http.Request) {
+	idStr := chi.URLParam(r, "id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request ID")
+		return
+	}
+
+	if err := h.db.DeleteProlongationRequest(r.Context(), id); err != nil {
+		if err == sql.ErrNoRows {
+			writeError(w, http.StatusNotFound, "prolongation request not found")
+			return
+		}
+		slog.Error("failed to delete prolongation request", "id", id, "err", err)
+		writeError(w, http.StatusInternalServerError, "failed to decline prolongation request")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "declined"})
+}
+
 func (h *AdminHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 	activeShares, _ := h.db.GetActiveSharesCount(r.Context())
 

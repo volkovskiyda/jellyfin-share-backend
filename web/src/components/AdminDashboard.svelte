@@ -1,5 +1,5 @@
 <script>
-  import { onMount, createEventDispatcher } from 'svelte';
+  import { onMount, onDestroy, createEventDispatcher } from 'svelte';
 
   export let apiKey;
 
@@ -18,9 +18,16 @@
   let showPendingRequests = false;
   let prolongingShareId = null;
 
+  let pendingPollTimer = null;
+
   onMount(() => {
     loadShares();
     loadPendingRequests();
+    pendingPollTimer = setInterval(loadPendingRequests, 60_000);
+  });
+
+  onDestroy(() => {
+    if (pendingPollTimer) clearInterval(pendingPollTimer);
   });
 
   async function loadShares() {

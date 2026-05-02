@@ -20,6 +20,9 @@ const (
 	AuditEventPlaybackEnded    AuditEventType = "playback_ended"
 	AuditEventPlaybackDenied   AuditEventType = "playback_denied"
 	AuditEventSessionTimeout   AuditEventType = "session_timeout"
+
+	AuditEventShareProlongationRequested AuditEventType = "share_prolongation_requested"
+	AuditEventShareProlonged             AuditEventType = "share_prolonged"
 )
 
 type AuditLog struct {

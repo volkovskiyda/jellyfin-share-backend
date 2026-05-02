@@ -185,3 +185,18 @@ type UpdateShareRequest struct {
 	Password             *string `json:"password,omitempty"`
 	RemovePassword       bool   `json:"removePassword,omitempty"`
 }
+
+type ProlongationRequest struct {
+	ID               uuid.UUID      `db:"id" json:"id"`
+	ShareID          uuid.UUID      `db:"share_id" json:"shareId"`
+	RequestedAt      time.Time      `db:"requested_at" json:"requestedAt"`
+	RequestedMinutes int            `db:"requested_minutes" json:"requestedMinutes"`
+	RequesterIPHash  sql.NullString `db:"requester_ip_hash" json:"-"`
+	AppliedAt        sql.NullTime   `db:"applied_at" json:"appliedAt,omitempty"`
+}
+
+type ProlongationRequestWithShare struct {
+	ProlongationRequest
+	ShareTitle       string `db:"share_title" json:"shareTitle"`
+	SharePublicToken string `db:"share_public_token" json:"sharePublicToken"`
+}

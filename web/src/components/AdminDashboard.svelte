@@ -237,10 +237,17 @@
 </div>
 
 {#if showDetails}
-  <div class="modal-overlay" on:click={closeDetails}>
-    <div class="modal" on:click|stopPropagation>
+  <div
+    class="modal-overlay"
+    role="button"
+    tabindex="-1"
+    aria-label="Close dialog"
+    on:click={(e) => e.target === e.currentTarget && closeDetails()}
+    on:keydown={(e) => e.key === 'Escape' && closeDetails()}
+  >
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="share-details-title">
       <div class="modal-header">
-        <h2>{selectedShare?.title}</h2>
+        <h2 id="share-details-title">{selectedShare?.title}</h2>
         <button class="close-btn" on:click={closeDetails}>&times;</button>
       </div>
 

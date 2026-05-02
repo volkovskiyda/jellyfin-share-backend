@@ -2,7 +2,7 @@ package proxy
 
 import (
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -73,7 +73,7 @@ func (p *StreamProxy) ServeStream(w http.ResponseWriter, r *http.Request) {
 	// heartbeat endpoint keep their session alive while actively streaming.
 	// Fire-and-forget: an error here shouldn't abort the proxy.
 	if err := p.db.UpdateSessionHeartbeat(r.Context(), sessionID, nil); err != nil {
-		log.Printf("implicit heartbeat update failed for %s: %v", sessionID, err)
+		slog.Warn("implicit heartbeat update failed", "sessionID", sessionID, "err", err)
 	}
 
 	// Get the share
@@ -200,7 +200,7 @@ func (p *StreamProxy) buildJellyfinStreamURL(itemID, path, query, playSessionID 
 func (p *StreamProxy) proxyRequest(w http.ResponseWriter, r *http.Request, targetURL string) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, nil)
 	if err != nil {
-		log.Printf("Failed to create proxy request: %v", err)
+		slog.Error("failed to create proxy request", "err", err)
 		http.Error(w, "proxy error", http.StatusBadGateway)
 		return
 	}
@@ -215,7 +215,7 @@ func (p *StreamProxy) proxyRequest(w http.ResponseWriter, r *http.Request, targe
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		log.Printf("Failed to proxy request to Jellyfin: %v", err)
+		slog.Error("failed to proxy request to jellyfin", "err", err)
 		http.Error(w, "proxy error", http.StatusBadGateway)
 		return
 	}

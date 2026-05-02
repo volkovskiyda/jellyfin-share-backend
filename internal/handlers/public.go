@@ -3,7 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -37,7 +37,7 @@ func (h *PublicHandler) GetShareInfo(w http.ResponseWriter, r *http.Request) {
 
 	share, err := h.db.GetShareByToken(r.Context(), token)
 	if err != nil {
-		log.Printf("Failed to get share: %v", err)
+		slog.Error("failed to get share", "token", token, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to get share")
 		return
 	}
@@ -64,7 +64,7 @@ func (h *PublicHandler) GetShareInfo(w http.ResponseWriter, r *http.Request) {
 	// Fetch extended metadata from Jellyfin
 	item, err := h.jf.GetItem(r.Context(), share.JellyfinItemID)
 	if err != nil {
-		log.Printf("Failed to fetch Jellyfin item %s: %v", share.JellyfinItemID, err)
+		slog.Warn("failed to fetch jellyfin item", "itemID", share.JellyfinItemID, "err", err)
 	} else if item != nil {
 		h.enrichShareInfo(&info, item, token)
 	}
@@ -301,14 +301,14 @@ func (h *PublicHandler) StartPlayback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.CreateSession(r.Context(), session); err != nil {
-		log.Printf("Failed to create session: %v", err)
+		slog.Error("failed to create session", "shareID", share.ID, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to start playback")
 		return
 	}
 
 	// Increment counters
 	if err := h.db.IncrementPlayCount(r.Context(), share.ID); err != nil {
-		log.Printf("Failed to increment play count: %v", err)
+		slog.Error("failed to increment play count", "shareID", share.ID, "err", err)
 	}
 
 	// Log audit event
@@ -374,7 +374,7 @@ func (h *PublicHandler) Heartbeat(w http.ResponseWriter, r *http.Request) {
 
 	// Update heartbeat
 	if err := h.db.UpdateSessionHeartbeat(r.Context(), sessionID, req.PositionSeconds); err != nil {
-		log.Printf("Failed to update heartbeat: %v", err)
+		slog.Error("failed to update heartbeat", "sessionID", sessionID, "err", err)
 	}
 
 	// Update share activity
@@ -401,11 +401,11 @@ func (h *PublicHandler) FinishPlayback(w http.ResponseWriter, r *http.Request) {
 
 	if !session.FinishedAt.Valid {
 		if err := h.db.FinishSession(r.Context(), sessionID, models.TerminationReasonNormal); err != nil {
-			log.Printf("Failed to finish session: %v", err)
+			slog.Error("failed to finish session", "sessionID", sessionID, "err", err)
 		}
 
 		if err := h.db.DecrementConcurrentViewers(r.Context(), session.ShareID); err != nil {
-			log.Printf("Failed to decrement concurrent viewers: %v", err)
+			slog.Error("failed to decrement concurrent viewers", "shareID", session.ShareID, "err", err)
 		}
 
 		// Log audit event
@@ -454,7 +454,7 @@ func (h *PublicHandler) GetShareEpisodes(w http.ResponseWriter, r *http.Request)
 			// Validate the season belongs to this series
 			seasons, sErr := h.jf.GetSeriesSeasons(r.Context(), share.JellyfinItemID)
 			if sErr != nil {
-				log.Printf("Failed to get seasons: %v", sErr)
+				slog.Error("failed to get seasons", "seriesID", share.JellyfinItemID, "err", sErr)
 				writeError(w, http.StatusInternalServerError, "failed to verify season")
 				return
 			}
@@ -476,7 +476,7 @@ func (h *PublicHandler) GetShareEpisodes(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err != nil {
-		log.Printf("Failed to get episodes: %v", err)
+		slog.Error("failed to get episodes", "shareID", share.ID, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to get episodes")
 		return
 	}
@@ -536,7 +536,7 @@ func (h *PublicHandler) StartEpisodePlayback(w http.ResponseWriter, r *http.Requ
 	if share.ItemType == "Season" {
 		episodes, err := h.jf.GetSeasonEpisodes(r.Context(), share.JellyfinItemID)
 		if err != nil {
-			log.Printf("Failed to get episodes: %v", err)
+			slog.Error("failed to get episodes", "seasonID", share.JellyfinItemID, "err", err)
 			writeError(w, http.StatusInternalServerError, "failed to verify episode")
 			return
 		}
@@ -550,7 +550,7 @@ func (h *PublicHandler) StartEpisodePlayback(w http.ResponseWriter, r *http.Requ
 		// Series share — check all seasons
 		seasons, err := h.jf.GetSeriesSeasons(r.Context(), share.JellyfinItemID)
 		if err != nil {
-			log.Printf("Failed to get seasons: %v", err)
+			slog.Error("failed to get seasons", "seriesID", share.JellyfinItemID, "err", err)
 			writeError(w, http.StatusInternalServerError, "failed to verify episode")
 			return
 		}
@@ -623,14 +623,14 @@ func (h *PublicHandler) StartEpisodePlayback(w http.ResponseWriter, r *http.Requ
 	}
 
 	if err := h.db.CreateSession(r.Context(), session); err != nil {
-		log.Printf("Failed to create session: %v", err)
+		slog.Error("failed to create session", "shareID", share.ID, "episodeID", episodeID, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to start playback")
 		return
 	}
 
 	// Increment counters
 	if err := h.db.IncrementPlayCount(r.Context(), share.ID); err != nil {
-		log.Printf("Failed to increment play count: %v", err)
+		slog.Error("failed to increment play count", "shareID", share.ID, "err", err)
 	}
 
 	// Log audit event

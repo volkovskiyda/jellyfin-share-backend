@@ -3,7 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -51,7 +51,7 @@ func (h *AdminHandler) CreateShare(w http.ResponseWriter, r *http.Request) {
 	// Fetch item info from Jellyfin
 	item, err := h.jf.GetItem(r.Context(), req.JellyfinItemID)
 	if err != nil {
-		log.Printf("Failed to fetch Jellyfin item: %v", err)
+		slog.Error("failed to fetch jellyfin item", "itemID", req.JellyfinItemID, "err", err)
 		writeError(w, http.StatusBadGateway, "failed to fetch item from Jellyfin")
 		return
 	}
@@ -109,7 +109,7 @@ func (h *AdminHandler) CreateShare(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.CreateShare(r.Context(), share); err != nil {
-		log.Printf("Failed to create share: %v", err)
+		slog.Error("failed to create share", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to create share")
 		return
 	}
@@ -150,7 +150,7 @@ func (h *AdminHandler) ListShares(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
-		log.Printf("Failed to list shares: %v", err)
+		slog.Error("failed to list shares", "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to list shares")
 		return
 	}
@@ -197,7 +197,7 @@ func (h *AdminHandler) GetShare(w http.ResponseWriter, r *http.Request) {
 
 	share, err := h.db.GetShareByID(r.Context(), id)
 	if err != nil {
-		log.Printf("Failed to get share: %v", err)
+		slog.Error("failed to get share", "shareID", id, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to get share")
 		return
 	}
@@ -224,7 +224,7 @@ func (h *AdminHandler) RevokeShare(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.RevokeShare(r.Context(), id); err != nil {
-		log.Printf("Failed to revoke share: %v", err)
+		slog.Error("failed to revoke share", "shareID", id, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to revoke share")
 		return
 	}
@@ -263,7 +263,7 @@ func (h *AdminHandler) UpdateShare(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.db.UpdateShare(r.Context(), id, req.MaxTotalPlays, req.MaxConcurrentViewers, req.ExtendMinutes, passwordHash, req.RemovePassword); err != nil {
-		log.Printf("Failed to update share: %v", err)
+		slog.Error("failed to update share", "shareID", id, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to update share")
 		return
 	}
@@ -294,7 +294,7 @@ func (h *AdminHandler) GetShareAnalytics(w http.ResponseWriter, r *http.Request)
 
 	analytics, err := h.db.GetShareAnalytics(r.Context(), id)
 	if err != nil {
-		log.Printf("Failed to get analytics: %v", err)
+		slog.Error("failed to get analytics", "shareID", id, "err", err)
 		writeError(w, http.StatusInternalServerError, "failed to get analytics")
 		return
 	}

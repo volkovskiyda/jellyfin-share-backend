@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,37 +26,41 @@ import (
 func main() {
 	cfg := config.Load()
 
-	// Validate required config
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: parseLogLevel(cfg.LogLevel),
+	})))
+
 	if cfg.JellyfinAPIKey == "" {
-		log.Fatal("JFSHARE_JELLYFIN_API_KEY is required")
+		slog.Error("JFSHARE_JELLYFIN_API_KEY is required")
+		os.Exit(1)
 	}
 	if cfg.BackendAPIKey == "" {
-		log.Fatal("JFSHARE_BACKEND_API_KEY is required")
+		slog.Error("JFSHARE_BACKEND_API_KEY is required")
+		os.Exit(1)
 	}
 
-	// Initialize database
 	db, err := database.New(cfg.DatabaseDSN)
 	if err != nil {
-		log.Fatalf("Failed to connect to database: %v", err)
+		slog.Error("failed to connect to database", "err", err)
+		os.Exit(1)
 	}
 	defer db.Close()
 
-	// Run migrations from filesystem
 	if err := db.RunMigrationsFromPath("migrations"); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
+		slog.Error("failed to run migrations", "err", err)
+		os.Exit(1)
 	}
 
-	// Initialize Jellyfin client
 	jf := jellyfin.NewClient(cfg.JellyfinBaseURL, cfg.JellyfinAPIKey)
 	if err := jf.VerifyConnection(context.Background()); err != nil {
-		log.Printf("Warning: Could not verify Jellyfin connection: %v", err)
+		slog.Warn("could not verify jellyfin connection", "err", err)
 	} else {
-		log.Printf("Successfully connected to Jellyfin at %s", cfg.JellyfinBaseURL)
+		slog.Info("connected to jellyfin", "url", cfg.JellyfinBaseURL)
 	}
 
-	// Fetch Jellyfin user ID for API calls
 	if err := jf.FetchAndSetUserID(context.Background()); err != nil {
-		log.Fatalf("Failed to fetch Jellyfin user: %v", err)
+		slog.Error("failed to fetch jellyfin user", "err", err)
+		os.Exit(1)
 	}
 
 	// Initialize session manager
@@ -149,23 +154,36 @@ func main() {
 		signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 		<-sigChan
 
-		log.Println("Shutting down server...")
+		slog.Info("shutting down server")
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 
 		if err := server.Shutdown(ctx); err != nil {
-			log.Printf("Server shutdown error: %v", err)
+			slog.Error("server shutdown error", "err", err)
 		}
 	}()
 
-	log.Printf("Server starting on port %d", cfg.Port)
-	log.Printf("Public URL: %s", cfg.PublicBaseURL)
+	slog.Info("server starting", "port", cfg.Port, "publicURL", cfg.PublicBaseURL)
 
 	if err := server.ListenAndServe(); err != http.ErrServerClosed {
-		log.Fatalf("Server error: %v", err)
+		slog.Error("server error", "err", err)
+		os.Exit(1)
 	}
 
-	log.Println("Server stopped")
+	slog.Info("server stopped")
+}
+
+func parseLogLevel(s string) slog.Level {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "debug":
+		return slog.LevelDebug
+	case "warn", "warning":
+		return slog.LevelWarn
+	case "error":
+		return slog.LevelError
+	default:
+		return slog.LevelInfo
+	}
 }
 
 func serveIndex(w http.ResponseWriter, r *http.Request) {
@@ -179,12 +197,11 @@ func startCleanupTask(db *database.DB, cfg *config.Config) {
 	for range ticker.C {
 		ctx := context.Background()
 
-		// Cleanup old sessions
 		deleted, err := db.CleanupOldSessions(ctx, 7*24*time.Hour)
 		if err != nil {
-			log.Printf("Failed to cleanup old sessions: %v", err)
+			slog.Error("failed to cleanup old sessions", "err", err)
 		} else if deleted > 0 {
-			log.Printf("Cleaned up %d old sessions", deleted)
+			slog.Info("cleaned up old sessions", "count", deleted)
 		}
 	}
 }

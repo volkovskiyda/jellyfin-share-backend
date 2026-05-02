@@ -24,13 +24,13 @@
 
   // Video quality presets. MaxBitrate == null means "don't cap" (Auto).
   const qualityPresets = [
+    { id: 'original', label: 'Original (Direct Play)', maxBitrate: null,    maxHeight: null, directPlay: true },
     { id: 'auto',     label: 'Auto (up to 8 Mbps)',    maxBitrate: 8000000, maxHeight: null },
     { id: '1080p',    label: '1080p — 8 Mbps',         maxBitrate: 8000000, maxHeight: 1080 },
     { id: '720p',     label: '720p — 4 Mbps',          maxBitrate: 4000000, maxHeight: 720 },
     { id: '480p',     label: '480p — 2 Mbps',          maxBitrate: 2000000, maxHeight: 480 },
-    { id: 'original', label: 'Original (Direct Play)', maxBitrate: null,    maxHeight: null, directPlay: true },
   ];
-  let selectedQualityId = 'auto';
+  let selectedQualityId = 'original';
   let selectedAudioIndex = null;
 
   // When the share info loads, pick the default audio track: prefer

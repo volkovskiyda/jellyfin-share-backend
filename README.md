@@ -286,7 +286,7 @@ If you have Go and Node installed locally, you can also run components directly:
 ```bash
 make local-backend   # go run ./cmd/server
 make local-frontend  # cd web && npm install && npm run dev
-make local-build     # build static binary + frontend
+make local-build     # build binary + frontend
 make test            # go test ./...
 ```
 

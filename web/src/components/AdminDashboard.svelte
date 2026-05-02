@@ -14,9 +14,13 @@
   let detailsLoading = false;
   let showExpired = false;
   let showRevoked = false;
+  let pendingRequests = [];
+  let showPendingRequests = false;
+  let prolongingShareId = null;
 
   onMount(() => {
     loadShares();
+    loadPendingRequests();
   });
 
   async function loadShares() {
@@ -54,6 +58,64 @@
       shareDetails = null;
     } finally {
       detailsLoading = false;
+    }
+  }
+
+  async function loadPendingRequests() {
+    try {
+      const response = await fetch('/api/admin/prolongation-requests', {
+        headers: { 'X-Backend-Key': apiKey }
+      });
+      if (!response.ok) throw new Error('Failed to load prolongation requests');
+      const data = await response.json();
+      pendingRequests = data.requests || [];
+      if (pendingRequests.length === 0) showPendingRequests = false;
+    } catch (e) {
+      pendingRequests = [];
+    }
+  }
+
+  async function applyProlongation(req) {
+    try {
+      const response = await fetch(`/api/admin/prolongation-requests/${req.id}/apply`, {
+        method: 'POST',
+        headers: { 'X-Backend-Key': apiKey }
+      });
+      if (!response.ok) throw new Error('Failed to apply');
+      await Promise.all([loadShares(), loadPendingRequests()]);
+    } catch (e) {
+      alert('Failed to apply prolongation request');
+    }
+  }
+
+  async function declineProlongation(req) {
+    if (!confirm(`Decline prolongation request for "${req.shareTitle}"?`)) return;
+    try {
+      const response = await fetch(`/api/admin/prolongation-requests/${req.id}`, {
+        method: 'DELETE',
+        headers: { 'X-Backend-Key': apiKey }
+      });
+      if (!response.ok) throw new Error('Failed to decline');
+      await loadPendingRequests();
+    } catch (e) {
+      alert('Failed to decline prolongation request');
+    }
+  }
+
+  async function prolongShare(share) {
+    prolongingShareId = share.id;
+    try {
+      const response = await fetch(`/api/admin/shares/${share.id}/prolong`, {
+        method: 'POST',
+        headers: { 'X-Backend-Key': apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
+      if (!response.ok) throw new Error('Failed to extend');
+      await Promise.all([loadShares(), loadPendingRequests()]);
+    } catch (e) {
+      alert('Failed to extend share');
+    } finally {
+      prolongingShareId = null;
     }
   }
 
@@ -147,7 +209,7 @@
         <input type="checkbox" bind:checked={showRevoked} on:change={loadShares} />
         <span>Revoked</span>
       </label>
-      <button class="refresh-btn" on:click={loadShares} disabled={loading}>
+      <button class="refresh-btn" on:click={() => { loadShares(); loadPendingRequests(); }} disabled={loading}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
         </svg>
@@ -171,6 +233,38 @@
       <p>No shares found</p>
     </div>
   {:else}
+    {#if pendingRequests.length > 0}
+      <div class="prolong-banner">
+        <button class="prolong-banner-toggle" on:click={() => (showPendingRequests = !showPendingRequests)}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 7v5l3 2"/>
+            <path d="M19 5v4M17 7h4"/>
+          </svg>
+          <span>{pendingRequests.length} prolongation request{pendingRequests.length === 1 ? '' : 's'} pending</span>
+          <span class="chevron" class:open={showPendingRequests}>▾</span>
+        </button>
+        {#if showPendingRequests}
+          <ul class="prolong-list">
+            {#each pendingRequests as req}
+              <li class="prolong-item">
+                <div class="prolong-info">
+                  <span class="prolong-title">{req.shareTitle}</span>
+                  <span class="prolong-meta">
+                    Requested {formatTimeAgo(req.requestedAt)}
+                    · +{Math.round(req.requestedMinutes / 60)}h
+                  </span>
+                </div>
+                <div class="prolong-actions">
+                  <button class="prolong-apply" on:click={() => applyProlongation(req)}>Apply</button>
+                  <button class="prolong-decline" on:click={() => declineProlongation(req)}>Decline</button>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
     <div class="table-container">
       <table>
         <thead>
@@ -238,6 +332,19 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <circle cx="12" cy="12" r="10"/>
                       <path d="M15 9l-6 6M9 9l6 6"/>
+                    </svg>
+                  </button>
+                {:else if status === 'expired'}
+                  <button
+                    class="action-btn prolong"
+                    on:click={() => prolongShare(share)}
+                    disabled={prolongingShareId === share.id}
+                    title="Extend by 1 day"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <circle cx="12" cy="12" r="9"/>
+                      <path d="M12 7v5l3 2"/>
+                      <path d="M19 5v4M17 7h4"/>
                     </svg>
                   </button>
                 {/if}
@@ -598,6 +705,128 @@
 
   .action-btn.danger:hover {
     background: rgba(255, 107, 107, 0.2);
+    color: #ff6b6b;
+  }
+
+  .action-btn.prolong:hover:not(:disabled) {
+    background: rgba(0, 212, 255, 0.2);
+    color: #00d4ff;
+  }
+
+  .action-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .prolong-banner {
+    background: rgba(0, 212, 255, 0.08);
+    border: 1px solid rgba(0, 212, 255, 0.25);
+    border-radius: 12px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 1rem;
+  }
+
+  .prolong-banner-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    background: none;
+    border: none;
+    color: #00d4ff;
+    cursor: pointer;
+    font-size: 0.9rem;
+    width: 100%;
+    text-align: left;
+  }
+
+  .prolong-banner-toggle svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .prolong-banner-toggle .chevron {
+    margin-left: auto;
+    transition: transform 0.2s;
+    color: rgba(0, 212, 255, 0.6);
+  }
+
+  .prolong-banner-toggle .chevron.open {
+    transform: rotate(180deg);
+  }
+
+  .prolong-list {
+    list-style: none;
+    margin: 0.75rem 0 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .prolong-item {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.6rem 0.75rem;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 8px;
+  }
+
+  .prolong-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .prolong-title {
+    color: #fff;
+    font-size: 0.9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .prolong-meta {
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 0.75rem;
+  }
+
+  .prolong-actions {
+    display: flex;
+    gap: 0.4rem;
+    flex-shrink: 0;
+  }
+
+  .prolong-apply,
+  .prolong-decline {
+    border: none;
+    border-radius: 6px;
+    padding: 0.4rem 0.85rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .prolong-apply {
+    background: rgba(0, 212, 255, 0.2);
+    color: #00d4ff;
+  }
+
+  .prolong-apply:hover {
+    background: rgba(0, 212, 255, 0.3);
+    color: #fff;
+  }
+
+  .prolong-decline {
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .prolong-decline:hover {
+    background: rgba(255, 107, 107, 0.15);
     color: #ff6b6b;
   }
 

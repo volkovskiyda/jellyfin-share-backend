@@ -69,7 +69,7 @@
       <p>Loading...</p>
     </div>
   {:else if error}
-    <ErrorView {error} />
+    <ErrorView {error} {token} />
   {:else if shareInfo}
     <ShareView {shareInfo} {token} on:passwordSuccess={handlePasswordSuccess} />
   {/if}

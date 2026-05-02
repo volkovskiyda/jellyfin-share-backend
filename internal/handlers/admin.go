@@ -139,14 +139,16 @@ func (h *AdminHandler) CreateShare(w http.ResponseWriter, r *http.Request) {
 
 func (h *AdminHandler) ListShares(w http.ResponseWriter, r *http.Request) {
 	jellyfinUserID := r.URL.Query().Get("jellyfinUserId")
+	showExpired := r.URL.Query().Get("showExpired") == "true"
+	showRevoked := r.URL.Query().Get("showRevoked") == "true"
 
 	var shares []models.Share
 	var err error
 
 	if jellyfinUserID != "" {
-		shares, err = h.db.GetSharesByUser(r.Context(), jellyfinUserID)
+		shares, err = h.db.GetSharesByUser(r.Context(), jellyfinUserID, showExpired, showRevoked)
 	} else {
-		shares, err = h.db.GetAllShares(r.Context(), 100, 0)
+		shares, err = h.db.GetAllShares(r.Context(), 100, 0, showExpired, showRevoked)
 	}
 
 	if err != nil {

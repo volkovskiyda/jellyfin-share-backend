@@ -60,22 +60,34 @@ func (db *DB) GetShareByID(ctx context.Context, id uuid.UUID) (*models.Share, er
 	return &share, nil
 }
 
-func (db *DB) GetSharesByUser(ctx context.Context, jellyfinUserID string) ([]models.Share, error) {
+func (db *DB) GetSharesByUser(ctx context.Context, jellyfinUserID string, showExpired, showRevoked bool) ([]models.Share, error) {
 	var shares []models.Share
-	query := `SELECT * FROM shares WHERE jellyfin_user_id = $1 ORDER BY created_at DESC`
+	query := `
+		SELECT * FROM shares
+		WHERE jellyfin_user_id = $1 AND (
+		      (revoked_at IS NULL AND expires_at > NOW())
+		   OR ($2 AND revoked_at IS NULL AND expires_at <= NOW())
+		   OR ($3 AND revoked_at IS NOT NULL)
+		)
+		ORDER BY created_at DESC`
 
-	err := db.SelectContext(ctx, &shares, query, jellyfinUserID)
+	err := db.SelectContext(ctx, &shares, query, jellyfinUserID, showExpired, showRevoked)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get shares: %w", err)
 	}
 	return shares, nil
 }
 
-func (db *DB) GetAllShares(ctx context.Context, limit, offset int) ([]models.Share, error) {
+func (db *DB) GetAllShares(ctx context.Context, limit, offset int, showExpired, showRevoked bool) ([]models.Share, error) {
 	var shares []models.Share
-	query := `SELECT * FROM shares ORDER BY created_at DESC LIMIT $1 OFFSET $2`
+	query := `
+		SELECT * FROM shares
+		WHERE (revoked_at IS NULL AND expires_at > NOW())
+		   OR ($1 AND revoked_at IS NULL AND expires_at <= NOW())
+		   OR ($2 AND revoked_at IS NOT NULL)
+		ORDER BY created_at DESC LIMIT $3 OFFSET $4`
 
-	err := db.SelectContext(ctx, &shares, query, limit, offset)
+	err := db.SelectContext(ctx, &shares, query, showExpired, showRevoked, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get shares: %w", err)
 	}

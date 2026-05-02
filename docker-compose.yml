@@ -7,7 +7,7 @@ version: '3.8'
 
 services:
   jfshare:
-    image: ghcr.io/monxas/jellyfin-share-backend:latest
+    image: ghcr.io/volkovskiyda/jellyfin-share-backend:latest
     container_name: jfshare
     restart: unless-stopped
     ports:

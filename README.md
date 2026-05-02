@@ -39,7 +39,7 @@ A secure, self-hosted solution for creating temporary, shareable links to your J
 ### 1. Clone and Configure
 
 ```bash
-git clone https://github.com/monxas/jellyfin-share-backend.git
+git clone https://github.com/volkovskiyda/jellyfin-share-backend.git
 cd jellyfin-share-backend
 
 # Copy example environment file

@@ -12,6 +12,8 @@
   let showDetails = false;
   let shareDetails = null;
   let detailsLoading = false;
+  let showExpired = false;
+  let showRevoked = false;
 
   onMount(() => {
     loadShares();
@@ -21,7 +23,11 @@
     loading = true;
     error = null;
     try {
-      const response = await fetch('/api/admin/shares', {
+      const params = new URLSearchParams();
+      if (showExpired) params.set('showExpired', 'true');
+      if (showRevoked) params.set('showRevoked', 'true');
+      const qs = params.toString();
+      const response = await fetch(`/api/admin/shares${qs ? `?${qs}` : ''}`, {
         headers: { 'X-Backend-Key': apiKey }
       });
       if (!response.ok) throw new Error('Failed to load shares');
@@ -133,6 +139,14 @@
       <span class="count">{shares.length} shares</span>
     </div>
     <div class="header-right">
+      <label class="filter-toggle">
+        <input type="checkbox" bind:checked={showExpired} on:change={loadShares} />
+        <span>Expired</span>
+      </label>
+      <label class="filter-toggle">
+        <input type="checkbox" bind:checked={showRevoked} on:change={loadShares} />
+        <span>Revoked</span>
+      </label>
       <button class="refresh-btn" on:click={loadShares} disabled={loading}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
@@ -355,7 +369,33 @@
 
   .header-right {
     display: flex;
+    align-items: center;
     gap: 0.75rem;
+  }
+
+  .filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.65rem;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 0.8rem;
+    cursor: pointer;
+    user-select: none;
+    transition: background 0.2s, color 0.2s;
+  }
+
+  .filter-toggle:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+  }
+
+  .filter-toggle input[type="checkbox"] {
+    accent-color: #00d4ff;
+    cursor: pointer;
+    margin: 0;
   }
 
   .refresh-btn {

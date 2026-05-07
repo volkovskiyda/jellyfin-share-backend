@@ -30,3 +30,7 @@ web/dist/
 # Test coverage
 coverage.out
 coverage.html
+
+# TODO
+ignored/
+TODO

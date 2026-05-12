@@ -130,10 +130,11 @@ func (p *StreamProxy) buildJellyfinStreamURL(itemID, path, query, playSessionID 
 			// Codec hints for Chrome/Firefox/Safari.
 			// Jellyfin will direct-stream when the source already matches
 			// these codecs, and transcode otherwise.
-			//   AAC listed first  => AAC is used whenever audio must be transcoded.
-			//   AC3 listed second => AC3 passthrough when the source is already AC3.
+			// AAC only: hls.js/MSE in Chrome/Firefox cannot decode AC3 in
+			// MPEG-TS, so allowing AC3 passthrough makes AC3-stereo sources
+			// fail with a media-decode error in the browser player.
 			params.Set("VideoCodec", "h264")
-			params.Set("AudioCodec", "aac,ac3")
+			params.Set("AudioCodec", "aac")
 			params.Set("TranscodingMaxAudioChannels", "2") // stereo downmix when transcoding
 			params.Set("SegmentContainer", "ts")
 

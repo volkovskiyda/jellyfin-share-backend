@@ -39,7 +39,7 @@ A secure, self-hosted solution for creating temporary, shareable links to your J
 ### Prerequisites
 
 - Docker and Docker Compose
-- Jellyfin server with API key
+- Jellyfin 10.11 or later with an API key (authenticates with the `MediaBrowser` Authorization header; legacy `X-Emby-Token`/`api_key` auth was removed in 10.11)
 - PostgreSQL (included in `docker-compose.yml`)
 
 ### 1. Clone and Configure

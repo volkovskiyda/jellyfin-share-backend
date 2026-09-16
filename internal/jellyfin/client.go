@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
@@ -104,15 +103,15 @@ type PersonInfo struct {
 }
 
 type MediaSource struct {
-	ID                   string         `json:"Id"`
-	Name                 string         `json:"Name,omitempty"`
-	Container            string         `json:"Container,omitempty"`
-	Size                 int64          `json:"Size,omitempty"`
-	Bitrate              int            `json:"Bitrate,omitempty"`
-	SupportsDirectPlay   bool           `json:"SupportsDirectPlay"`
-	SupportsDirectStream bool           `json:"SupportsDirectStream"`
-	SupportsTranscoding  bool           `json:"SupportsTranscoding"`
-	MediaStreams         []MediaStream  `json:"MediaStreams,omitempty"`
+	ID                   string        `json:"Id"`
+	Name                 string        `json:"Name,omitempty"`
+	Container            string        `json:"Container,omitempty"`
+	Size                 int64         `json:"Size,omitempty"`
+	Bitrate              int           `json:"Bitrate,omitempty"`
+	SupportsDirectPlay   bool          `json:"SupportsDirectPlay"`
+	SupportsDirectStream bool          `json:"SupportsDirectStream"`
+	SupportsTranscoding  bool          `json:"SupportsTranscoding"`
+	MediaStreams         []MediaStream `json:"MediaStreams,omitempty"`
 }
 
 type MediaStream struct {
@@ -133,8 +132,8 @@ type MediaStream struct {
 }
 
 type PlaybackInfo struct {
-	MediaSources []PlaybackMediaSource `json:"MediaSources"`
-	PlaySessionId string `json:"PlaySessionId"`
+	MediaSources  []PlaybackMediaSource `json:"MediaSources"`
+	PlaySessionId string                `json:"PlaySessionId"`
 }
 
 type PlaybackMediaSource struct {
@@ -156,7 +155,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body io.Rea
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 
-	req.Header.Set("X-Emby-Token", c.apiKey)
+	req.Header.Set("Authorization", c.AuthHeader())
 	req.Header.Set("Content-Type", "application/json")
 
 	return c.httpClient.Do(req)
@@ -224,32 +223,6 @@ func (c *Client) GetThumbURL(itemID string) string {
 	return fmt.Sprintf("%s/Items/%s/Images/Thumb", c.baseURL, itemID)
 }
 
-func (c *Client) GetStreamURL(itemID string, mediaSourceID string, container string) string {
-	params := url.Values{}
-	params.Set("Static", "true")
-	params.Set("mediaSourceId", mediaSourceID)
-	params.Set("api_key", c.apiKey)
-
-	return fmt.Sprintf("%s/Videos/%s/stream.%s?%s", c.baseURL, itemID, container, params.Encode())
-}
-
-func (c *Client) GetHLSStreamURL(itemID string, mediaSourceID string) string {
-	params := url.Values{}
-	params.Set("MediaSourceId", mediaSourceID)
-	params.Set("api_key", c.apiKey)
-	params.Set("DeviceId", "jfshare-backend")
-	params.Set("PlaySessionId", "jfshare-"+itemID)
-
-	return fmt.Sprintf("%s/Videos/%s/master.m3u8?%s", c.baseURL, itemID, params.Encode())
-}
-
-func (c *Client) GetTranscodedStreamURL(transcodingPath string) string {
-	if strings.HasPrefix(transcodingPath, "/") {
-		return c.baseURL + transcodingPath + "&api_key=" + c.apiKey
-	}
-	return c.baseURL + "/" + transcodingPath + "&api_key=" + c.apiKey
-}
-
 func (c *Client) VerifyConnection(ctx context.Context) error {
 	resp, err := c.doRequest(ctx, http.MethodGet, "/System/Info/Public", nil)
 	if err != nil {
@@ -264,12 +237,14 @@ func (c *Client) VerifyConnection(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) BaseURL() string {
-	return c.baseURL
+// AuthHeader returns the standard MediaBrowser Authorization header value.
+// Jellyfin 10.11 removed legacy auth (X-Emby-Token header, api_key query param).
+func (c *Client) AuthHeader() string {
+	return `MediaBrowser Client="jellyfin-share", Device="jfshare-backend", DeviceId="jfshare-backend", Version="1.0", Token="` + c.apiKey + `"`
 }
 
-func (c *Client) APIKey() string {
-	return c.apiKey
+func (c *Client) BaseURL() string {
+	return c.baseURL
 }
 
 // TicksToSeconds converts Jellyfin runtime ticks to seconds
@@ -279,13 +254,13 @@ func TicksToSeconds(ticks int64) int64 {
 
 // EpisodeInfo contains basic info for an episode in a season
 type EpisodeInfo struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	IndexNumber       int    `json:"indexNumber"`
-	Overview          string `json:"overview,omitempty"`
-	RuntimeSeconds    int64  `json:"runtimeSeconds,omitempty"`
-	HasPoster         bool   `json:"hasPoster"`
-	PremiereDate      string `json:"premiereDate,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	IndexNumber    int    `json:"indexNumber"`
+	Overview       string `json:"overview,omitempty"`
+	RuntimeSeconds int64  `json:"runtimeSeconds,omitempty"`
+	HasPoster      bool   `json:"hasPoster"`
+	PremiereDate   string `json:"premiereDate,omitempty"`
 }
 
 // GetSeasonEpisodes returns all episodes in a season

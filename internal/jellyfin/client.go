@@ -240,7 +240,15 @@ func (c *Client) VerifyConnection(ctx context.Context) error {
 // AuthHeader returns the standard MediaBrowser Authorization header value.
 // Jellyfin 10.11 removed legacy auth (X-Emby-Token header, api_key query param).
 func (c *Client) AuthHeader() string {
-	return `MediaBrowser Client="jellyfin-share", Device="jfshare-backend", DeviceId="jfshare-backend", Version="1.0", Token="` + c.apiKey + `"`
+	return c.AuthHeaderForDevice("jfshare-backend", "jfshare-backend")
+}
+
+// AuthHeaderForDevice is AuthHeader with an explicit device identity. Stream
+// requests use the share session UUID as DeviceId so Jellyfin attaches the
+// transcoding job to the session the Reporter registers under the same id.
+func (c *Client) AuthHeaderForDevice(deviceID, deviceName string) string {
+	return fmt.Sprintf(`MediaBrowser Client="%s", Device="%s", DeviceId="%s", Version="%s", Token="%s"`,
+		ClientName, sanitizeHeaderValue(deviceName), sanitizeHeaderValue(deviceID), ClientVersion, c.apiKey)
 }
 
 func (c *Client) BaseURL() string {

@@ -21,6 +21,12 @@ services:
       - JFSHARE_PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-http://localhost:8097}
       - JFSHARE_SESSION_HEARTBEAT_TIMEOUT_SECONDS=120
       - JFSHARE_LOG_LEVEL=info
+      # Jellyfin session reporting (see README → Configuration)
+      - JFSHARE_REPORT_SESSIONS=${REPORT_SESSIONS:-true}
+      - JFSHARE_JELLYFIN_USERNAME=${JELLYFIN_USERNAME:-}
+      - JFSHARE_JELLYFIN_PASSWORD=${JELLYFIN_PASSWORD:-}
+      - JFSHARE_FORWARD_VIEWER_IP=${FORWARD_VIEWER_IP:-true}
+      - JFSHARE_SESSION_IDLE_STOP_SECONDS=${SESSION_IDLE_STOP_SECONDS:-60}
     depends_on:
       postgres:
         condition: service_healthy

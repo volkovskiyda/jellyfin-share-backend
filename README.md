@@ -18,6 +18,7 @@ A secure, self-hosted solution for creating temporary, shareable links to your J
 - **Per-Share Analytics** — daily views, unique viewers, watch time
 - **Audit Logging** — every share access, password attempt, and playback event is recorded
 - **Session Tracking** — heartbeats keep concurrent-viewer counts honest and time out idle players
+- **Jellyfin Session Reporting** — viewers show up in Jellyfin's dashboard and in tools like Tracearr, optionally as a dedicated Jellyfin user
 - **Multi-Platform Docker Images** — built for `linux/amd64` and `linux/arm64`
 
 ## Architecture
@@ -100,10 +101,43 @@ All environment variables use the `JFSHARE_` prefix and are read at startup.
 | `JFSHARE_DB_DSN` | PostgreSQL connection string | `postgres://jfshare:jfshare@localhost:5432/jfshare?sslmode=disable` |
 | `JFSHARE_SESSION_HEARTBEAT_TIMEOUT_SECONDS` | Idle session timeout | `120` |
 | `JFSHARE_LOG_LEVEL` | Log level: `debug`, `info`, `warn`, `error` | `info` |
-| `JFSHARE_RATE_LIMIT_REQUESTS` | Public-API requests per window | `100` |
+| `JFSHARE_RATE_LIMIT_REQUESTS` | Requests per window for share-token endpoints (streaming and session heartbeats are exempt) | `100` |
 | `JFSHARE_RATE_LIMIT_WINDOW_SECONDS` | Rate-limit window length | `60` |
+| `JFSHARE_REPORT_SESSIONS` | Mirror share viewers into Jellyfin's session list (see below) | `true` |
+| `JFSHARE_JELLYFIN_USERNAME` | Dedicated Jellyfin user that share sessions are reported as | *(none: API key, no user)* |
+| `JFSHARE_JELLYFIN_PASSWORD` | Password of that user | *(none)* |
+| `JFSHARE_FORWARD_VIEWER_IP` | Send the viewer's IP to Jellyfin via `X-Forwarded-For` | `true` |
+| `JFSHARE_SESSION_IDLE_STOP_SECONDS` | Silence after which a viewer is reported as stopped | `60` |
 
 Logs are emitted as structured JSON via `log/slog`.
+
+### Jellyfin session reporting
+
+Share viewers never talk to Jellyfin directly, so by default Jellyfin has no idea they exist:
+the dashboard, the Activity log and tools that watch Jellyfin sessions (Tracearr, Jellystat,
+Playback Reporting, ...) stay empty. With `JFSHARE_REPORT_SESSIONS=true` the backend reports
+each share session to Jellyfin exactly like a regular client does (`/Sessions/Playing`,
+`/Sessions/Playing/Progress`, `/Sessions/Playing/Stopped`):
+
+- Every viewer is its own Jellyfin session. The device id is the share session UUID (the same
+  id the stream uses as `PlaySessionId`), so Jellyfin's transcoding info attaches to it. The
+  device name describes the player and the share, e.g. `Chrome on macOS (7abcfa1f)`.
+- Position and pause state come from the player heartbeat; segment fetches keep sessions
+  alive for players that never heartbeat (VLC, mpv, ...). Progress is sent at most every 10 s.
+- A viewer is reported as stopped when the player finishes (including on tab close via
+  `sendBeacon`), when the share is revoked or expires, or after
+  `JFSHARE_SESSION_IDLE_STOP_SECONDS` of silence. Activity after an idle stop reports a
+  fresh start.
+- **Identity.** Set `JFSHARE_JELLYFIN_USERNAME` / `JFSHARE_JELLYFIN_PASSWORD` to a dedicated
+  Jellyfin user (e.g. `jfshare`, hidden from the login screen) and sessions are attributed to
+  it: the backend logs in once per viewer and logs out when the viewer stops. Without a user,
+  reports are sent with the API key and Jellyfin lists the session without a user name
+  (Tracearr shows it as "Unknown"). Note that in user mode Jellyfin records watch progress
+  and played state for that user.
+- **Viewer IP.** With `JFSHARE_FORWARD_VIEWER_IP=true` the viewer's address is sent as
+  `X-Forwarded-For`. Jellyfin only honours it when the backend's address is listed under
+  *Dashboard → Networking → Known proxies*; otherwise the session shows the backend's IP.
+- Reporting is best-effort: Jellyfin errors are logged and never affect playback.
 
 ## API Reference
 

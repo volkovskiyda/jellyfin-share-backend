@@ -21,14 +21,16 @@ type PublicHandler struct {
 	jf       *jellyfin.Client
 	cfg      *config.Config
 	sessions *middleware.ShareSessionManager
+	reporter *jellyfin.Reporter
 }
 
-func NewPublicHandler(db *database.DB, jf *jellyfin.Client, cfg *config.Config, sessions *middleware.ShareSessionManager) *PublicHandler {
+func NewPublicHandler(db *database.DB, jf *jellyfin.Client, cfg *config.Config, sessions *middleware.ShareSessionManager, reporter *jellyfin.Reporter) *PublicHandler {
 	return &PublicHandler{
 		db:       db,
 		jf:       jf,
 		cfg:      cfg,
 		sessions: sessions,
+		reporter: reporter,
 	}
 }
 
@@ -349,6 +351,7 @@ func (h *PublicHandler) StartPlayback(w http.ResponseWriter, r *http.Request) {
 		SessionToken:    sessionToken,
 		StartedAt:       time.Now(),
 		LastHeartbeatAt: time.Now(),
+		JellyfinItemID:  sql.NullString{String: share.JellyfinItemID, Valid: true},
 	}
 
 	// Add client info
@@ -424,6 +427,7 @@ func (h *PublicHandler) Heartbeat(w http.ResponseWriter, r *http.Request) {
 		}
 		h.db.FinishSession(r.Context(), sessionID, reason)
 		h.db.DecrementConcurrentViewers(r.Context(), session.ShareID)
+		h.reporter.Stop(sessionID, nil)
 
 		writeJSON(w, http.StatusOK, models.HeartbeatResponse{
 			Status:  status,
@@ -444,6 +448,18 @@ func (h *PublicHandler) Heartbeat(w http.ResponseWriter, r *http.Request) {
 	// Update share activity
 	h.db.UpdateLastActivity(r.Context(), session.ShareID)
 
+	// Mirror position / pause state into Jellyfin's session list
+	h.reporter.Playing(jellyfin.Activity{
+		SessionID:       sessionID,
+		ShareID:         share.ID,
+		ShareToken:      share.PublicToken,
+		ItemID:          session.JellyfinItemID.String,
+		UserAgent:       userAgentFor(session, r),
+		ViewerIP:        middleware.GetClientIP(r.Context()),
+		PositionSeconds: req.PositionSeconds,
+		IsPaused:        req.IsPaused,
+	})
+
 	writeJSON(w, http.StatusOK, models.HeartbeatResponse{
 		Status: "ok",
 	})
@@ -463,7 +479,20 @@ func (h *PublicHandler) FinishPlayback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Optional final position (sent by the player, also via sendBeacon when
+	// the tab closes). Body may be absent or empty.
+	var req models.FinishRequest
+	if r.Body != nil {
+		json.NewDecoder(r.Body).Decode(&req)
+	}
+
 	if !session.FinishedAt.Valid {
+		if req.PositionSeconds != nil {
+			if err := h.db.UpdateSessionHeartbeat(r.Context(), sessionID, req.PositionSeconds); err != nil {
+				slog.Error("failed to record final position", "sessionID", sessionID, "err", err)
+			}
+		}
+
 		if err := h.db.FinishSession(r.Context(), sessionID, models.TerminationReasonNormal); err != nil {
 			slog.Error("failed to finish session", "sessionID", sessionID, "err", err)
 		}
@@ -477,7 +506,18 @@ func (h *PublicHandler) FinishPlayback(w http.ResponseWriter, r *http.Request) {
 		h.db.LogAuditEvent(r.Context(), database.AuditEventPlaybackEnded, &session.ShareID, &session.ID, nil, &ipHash, nil)
 	}
 
+	h.reporter.Stop(sessionID, req.PositionSeconds)
+
 	writeJSON(w, http.StatusOK, map[string]string{"status": "finished"})
+}
+
+// userAgentFor prefers the user agent recorded when the session started,
+// since heartbeats always come from the same player.
+func userAgentFor(session *models.ShareSession, r *http.Request) string {
+	if session.UserAgent.Valid && session.UserAgent.String != "" {
+		return session.UserAgent.String
+	}
+	return r.UserAgent()
 }
 
 // GetShareEpisodes returns episodes for a Season share
@@ -671,9 +711,9 @@ func (h *PublicHandler) StartEpisodePlayback(w http.ResponseWriter, r *http.Requ
 		SessionToken:    sessionToken,
 		StartedAt:       time.Now(),
 		LastHeartbeatAt: time.Now(),
+		JellyfinItemID:  sql.NullString{String: episodeID, Valid: true},
 	}
 
-	// Store episode ID in session (we'll use client IP hash field for now, or add a note)
 	ipHash := middleware.GetIPHash(r.Context())
 	if ipHash != "" {
 		session.ClientIPHash = sql.NullString{String: ipHash, Valid: true}

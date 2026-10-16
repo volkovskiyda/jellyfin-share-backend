@@ -21,14 +21,16 @@ type AdminHandler struct {
 	jf       *jellyfin.Client
 	cfg      *config.Config
 	sessions *middleware.ShareSessionManager
+	reporter *jellyfin.Reporter
 }
 
-func NewAdminHandler(db *database.DB, jf *jellyfin.Client, cfg *config.Config, sessions *middleware.ShareSessionManager) *AdminHandler {
+func NewAdminHandler(db *database.DB, jf *jellyfin.Client, cfg *config.Config, sessions *middleware.ShareSessionManager, reporter *jellyfin.Reporter) *AdminHandler {
 	return &AdminHandler{
 		db:       db,
 		jf:       jf,
 		cfg:      cfg,
 		sessions: sessions,
+		reporter: reporter,
 	}
 }
 
@@ -233,6 +235,7 @@ func (h *AdminHandler) RevokeShare(w http.ResponseWriter, r *http.Request) {
 
 	// Terminate all active sessions
 	h.db.TerminateAllSessionsForShare(r.Context(), id, models.TerminationReasonRevoked)
+	h.reporter.StopShare(id)
 
 	// Log audit event
 	h.db.LogAuditEvent(r.Context(), database.AuditEventShareRevoked, &id, nil, nil, nil, nil)

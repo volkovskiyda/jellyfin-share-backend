@@ -14,6 +14,7 @@ import (
 	"github.com/jellyfin-share/jellyfin-share-backend/internal/config"
 	"github.com/jellyfin-share/jellyfin-share-backend/internal/database"
 	"github.com/jellyfin-share/jellyfin-share-backend/internal/jellyfin"
+	"github.com/jellyfin-share/jellyfin-share-backend/internal/middleware"
 	"github.com/jellyfin-share/jellyfin-share-backend/internal/models"
 )
 
@@ -21,14 +22,16 @@ type StreamProxy struct {
 	db         *database.DB
 	jf         *jellyfin.Client
 	cfg        *config.Config
+	reporter   *jellyfin.Reporter
 	httpClient *http.Client
 }
 
-func NewStreamProxy(db *database.DB, jf *jellyfin.Client, cfg *config.Config) *StreamProxy {
+func NewStreamProxy(db *database.DB, jf *jellyfin.Client, cfg *config.Config, reporter *jellyfin.Reporter) *StreamProxy {
 	return &StreamProxy{
-		db:  db,
-		jf:  jf,
-		cfg: cfg,
+		db:       db,
+		jf:       jf,
+		cfg:      cfg,
+		reporter: reporter,
 		httpClient: &http.Client{
 			Timeout: 0, // No timeout for streaming
 			Transport: &http.Transport{
@@ -64,6 +67,7 @@ func (p *StreamProxy) ServeStream(w http.ResponseWriter, r *http.Request) {
 	if !session.IsActive(p.cfg.SessionHeartbeatTimeout) {
 		p.db.FinishSession(r.Context(), sessionID, models.TerminationReasonTimeout)
 		p.db.DecrementConcurrentViewers(r.Context(), session.ShareID)
+		p.reporter.Stop(sessionID, nil)
 		http.Error(w, "session timed out", http.StatusForbidden)
 		return
 	}
@@ -102,8 +106,21 @@ func (p *StreamProxy) ServeStream(w http.ResponseWriter, r *http.Request) {
 	// can register the TranscodingJob for this viewer)
 	jellyfinURL := p.buildJellyfinStreamURL(itemID, path, r.URL.RawQuery, sessionIDStr)
 
+	// Mirror the viewer into Jellyfin's session list. The master playlist
+	// is the first thing a player fetches, so it carries the start; segment
+	// fetches keep the session alive for players that never heartbeat.
+	p.reporter.Playing(jellyfin.Activity{
+		SessionID:    sessionID,
+		ShareID:      share.ID,
+		ShareToken:   share.PublicToken,
+		ItemID:       itemID,
+		UserAgent:    r.UserAgent(),
+		ViewerIP:     middleware.GetClientIP(r.Context()),
+		DirectStream: path == "master.m3u8" && r.URL.Query().Get("DirectPlay") == "true",
+	})
+
 	// Proxy the request
-	p.proxyRequest(w, r, jellyfinURL)
+	p.proxyRequest(w, r, jellyfinURL, sessionIDStr)
 }
 
 func (p *StreamProxy) buildJellyfinStreamURL(itemID, path, query, playSessionID string) string {
@@ -120,7 +137,10 @@ func (p *StreamProxy) buildJellyfinStreamURL(itemID, path, query, playSessionID 
 		// HLS manifest
 		if path == "master.m3u8" {
 			params.Set("MediaSourceId", itemID)
-			params.Set("DeviceId", "jfshare-backend")
+			// Jellyfin attaches TranscodingInfo to the session whose DeviceId
+			// matches the stream request, so use the same per-viewer id the
+			// Reporter registers the session under.
+			params.Set("DeviceId", playSessionID)
 
 			// PlaySessionId is REQUIRED. Without it, Jellyfin returns a
 			// playlist but never registers a TranscodingJob, so every
@@ -198,7 +218,10 @@ func (p *StreamProxy) buildJellyfinStreamURL(itemID, path, query, playSessionID 
 	return baseURL + "/Videos/" + itemID + "/stream?" + params.Encode()
 }
 
-func (p *StreamProxy) proxyRequest(w http.ResponseWriter, r *http.Request, targetURL string) {
+// proxyRequest forwards the request to Jellyfin. deviceID, when set, is the
+// per-viewer DeviceId placed in the Authorization header so Jellyfin treats
+// the stream as coming from the session the Reporter registered.
+func (p *StreamProxy) proxyRequest(w http.ResponseWriter, r *http.Request, targetURL, deviceID string) {
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL, nil)
 	if err != nil {
 		slog.Error("failed to create proxy request", "err", err)
@@ -206,7 +229,11 @@ func (p *StreamProxy) proxyRequest(w http.ResponseWriter, r *http.Request, targe
 		return
 	}
 
-	req.Header.Set("Authorization", p.jf.AuthHeader())
+	if deviceID != "" {
+		req.Header.Set("Authorization", p.jf.AuthHeaderForDevice(deviceID, jellyfin.DescribeUserAgent(r.UserAgent())))
+	} else {
+		req.Header.Set("Authorization", p.jf.AuthHeader())
+	}
 
 	// Copy relevant headers
 	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {

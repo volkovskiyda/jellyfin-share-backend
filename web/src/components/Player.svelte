@@ -17,9 +17,15 @@
     initPlayer();
     startHeartbeat();
     document.addEventListener('fullscreenchange', handleFullscreenChange);
+    // A closed tab never reaches onDestroy; sendBeacon survives page teardown
+    // so the server (and Jellyfin's session list) learn about it right away.
+    window.addEventListener('pagehide', finishOnUnload);
+    window.addEventListener('beforeunload', finishOnUnload);
 
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('pagehide', finishOnUnload);
+      window.removeEventListener('beforeunload', finishOnUnload);
     };
   });
 
@@ -80,31 +86,52 @@
     }
   }
 
-  function startHeartbeat() {
-    heartbeatInterval = setInterval(async () => {
-      if (!playbackData?.sessionId) return;
+  function playerState() {
+    return {
+      positionSeconds: Math.floor(videoElement?.currentTime || 0),
+      isPaused: !!videoElement?.paused
+    };
+  }
 
-      try {
-        const response = await fetch(`/api/public/sessions/${playbackData.sessionId}/heartbeat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            positionSeconds: Math.floor(videoElement?.currentTime || 0)
-          }),
-          credentials: 'include'
-        });
+  async function sendHeartbeat() {
+    if (!playbackData?.sessionId) return;
 
-        if (response.ok) {
-          const data = await response.json();
-          if (data.status !== 'ok') {
-            error = data.message || 'Session ended';
-            cleanup();
-          }
+    try {
+      const response = await fetch(`/api/public/sessions/${playbackData.sessionId}/heartbeat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(playerState()),
+        credentials: 'include'
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (data.status !== 'ok') {
+          error = data.message || 'Session ended';
+          cleanup();
         }
-      } catch (e) {
-        console.error('Heartbeat failed:', e);
       }
-    }, 15000); // Every 15 seconds
+    } catch (e) {
+      console.error('Heartbeat failed:', e);
+    }
+  }
+
+  function startHeartbeat() {
+    heartbeatInterval = setInterval(sendHeartbeat, 15000); // Every 15 seconds
+  }
+
+  // Pause / resume are reported immediately so the server-side session
+  // state (mirrored into Jellyfin) does not lag by a heartbeat interval.
+  function handlePlayStateChange() {
+    if (heartbeatInterval) sendHeartbeat();
+  }
+
+  let unloadFinished = false;
+  function finishOnUnload() {
+    if (unloadFinished || !playbackData?.sessionId) return;
+    unloadFinished = true;
+    const body = new Blob([JSON.stringify(playerState())], { type: 'application/json' });
+    navigator.sendBeacon(`/api/public/sessions/${playbackData.sessionId}/finish`, body);
   }
 
   async function cleanup() {
@@ -119,10 +146,12 @@
     }
 
     // Notify server that playback ended
-    if (playbackData?.sessionId) {
+    if (playbackData?.sessionId && !unloadFinished) {
       try {
         await fetch(`/api/public/sessions/${playbackData.sessionId}/finish`, {
           method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(playerState()),
           credentials: 'include'
         });
       } catch (e) {
@@ -201,6 +230,8 @@
       controls
       playsinline
       autoplay
+      on:play={handlePlayStateChange}
+      on:pause={handlePlayStateChange}
     >
       <track kind="captions" />
     </video>

@@ -28,6 +28,9 @@ type ShareSession struct {
 	FinishedAt        sql.NullTime      `db:"finished_at" json:"finishedAt,omitempty"`
 	TerminatedReason  sql.NullString    `db:"terminated_reason" json:"terminatedReason,omitempty"`
 	LastPositionSecs  sql.NullInt64     `db:"last_position_secs" json:"lastPositionSecs,omitempty"`
+	// JellyfinItemID is the item this session plays: the share's item for
+	// movies/episodes, the chosen episode for season/series shares.
+	JellyfinItemID    sql.NullString    `db:"jellyfin_item_id" json:"jellyfinItemId,omitempty"`
 }
 
 func (s *ShareSession) IsActive(heartbeatTimeout time.Duration) bool {
@@ -47,6 +50,13 @@ type PlayResponse struct {
 }
 
 type HeartbeatRequest struct {
+	PositionSeconds *int64 `json:"positionSeconds,omitempty"`
+	IsPaused        *bool  `json:"isPaused,omitempty"`
+}
+
+// FinishRequest is the optional body of the finish call; the player sends
+// its final position (also via sendBeacon when the tab closes).
+type FinishRequest struct {
 	PositionSeconds *int64 `json:"positionSeconds,omitempty"`
 }
 

@@ -66,10 +66,29 @@ func main() {
 	// Initialize session manager
 	sessionManager := middleware.NewShareSessionManager(cfg.BackendAPIKey)
 
+	// Jellyfin session reporting: mirrors share viewers into Jellyfin's
+	// session list so the dashboard and tools like Tracearr see them.
+	var reporter *jellyfin.Reporter
+	if cfg.ReportSessions {
+		reporter = jellyfin.NewReporter(jf, jellyfin.ReporterConfig{
+			Username:        cfg.JellyfinUsername,
+			Password:        cfg.JellyfinPassword,
+			ForwardViewerIP: cfg.ForwardViewerIP,
+			IdleStop:        cfg.SessionIdleStop,
+		})
+		identity := "api key (no user)"
+		if cfg.JellyfinUsername != "" {
+			identity = "user " + cfg.JellyfinUsername
+		}
+		slog.Info("jellyfin session reporting enabled", "as", identity, "idleStop", cfg.SessionIdleStop, "forwardViewerIP", cfg.ForwardViewerIP)
+	} else {
+		slog.Info("jellyfin session reporting disabled")
+	}
+
 	// Initialize handlers
-	adminHandler := handlers.NewAdminHandler(db, jf, cfg, sessionManager)
-	publicHandler := handlers.NewPublicHandler(db, jf, cfg, sessionManager)
-	streamProxy := proxy.NewStreamProxy(db, jf, cfg)
+	adminHandler := handlers.NewAdminHandler(db, jf, cfg, sessionManager, reporter)
+	publicHandler := handlers.NewPublicHandler(db, jf, cfg, sessionManager, reporter)
+	streamProxy := proxy.NewStreamProxy(db, jf, cfg, reporter)
 
 	// Create router
 	r := chi.NewRouter()
@@ -138,6 +157,11 @@ func main() {
 	// Start background cleanup task
 	go startCleanupTask(db, cfg)
 
+	// Sweep idle sessions out of Jellyfin's session list
+	reporterCtx, stopReporter := context.WithCancel(context.Background())
+	defer stopReporter()
+	go reporter.Run(reporterCtx)
+
 	// Create server
 	server := &http.Server{
 		Addr:         fmt.Sprintf(":%d", cfg.Port),
@@ -156,6 +180,11 @@ func main() {
 		slog.Info("shutting down server")
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
+
+		// Tell Jellyfin the viewers are gone; they re-register on the first
+		// heartbeat or segment fetch after restart.
+		stopReporter()
+		reporter.StopAll(5 * time.Second)
 
 		if err := server.Shutdown(ctx); err != nil {
 			slog.Error("server shutdown error", "err", err)

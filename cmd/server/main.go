@@ -110,24 +110,18 @@ func main() {
 		r.Get("/stats", adminHandler.GetStats)
 	})
 
-	// Public API (rate limited)
-	r.Route("/api/public", func(r chi.Router) {
-		r.Use(httprate.LimitByIP(cfg.RateLimitRequests, cfg.RateLimitWindow))
-
-		r.Get("/shares/{token}", publicHandler.GetShareInfo)
-		r.Post("/shares/{token}/prolongation-request", publicHandler.RequestProlongation)
-		r.Post("/shares/{token}/password", publicHandler.ValidatePassword)
-		r.Post("/shares/{token}/play", publicHandler.StartPlayback)
-		r.Get("/shares/{token}/episodes", publicHandler.GetShareEpisodes)
-		r.Post("/shares/{token}/episodes/{episodeId}/play", publicHandler.StartEpisodePlayback)
-		r.Post("/sessions/{sessionId}/heartbeat", publicHandler.Heartbeat)
-		r.Post("/sessions/{sessionId}/finish", publicHandler.FinishPlayback)
-
-		// Image proxy
-		r.Get("/images/{token}/{type}", streamProxy.ServeImage)
-
-		// Stream proxy (no rate limit for streaming)
-		r.Get("/stream/{sessionId}/*", streamProxy.ServeStream)
+	// Public API
+	mountPublicRoutes(r, cfg, publicRoutes{
+		GetShareInfo:         publicHandler.GetShareInfo,
+		RequestProlongation:  publicHandler.RequestProlongation,
+		ValidatePassword:     publicHandler.ValidatePassword,
+		StartPlayback:        publicHandler.StartPlayback,
+		GetShareEpisodes:     publicHandler.GetShareEpisodes,
+		StartEpisodePlayback: publicHandler.StartEpisodePlayback,
+		ServeImage:           streamProxy.ServeImage,
+		Heartbeat:            publicHandler.Heartbeat,
+		FinishPlayback:       publicHandler.FinishPlayback,
+		ServeStream:          streamProxy.ServeStream,
 	})
 
 	// Serve static frontend
@@ -176,6 +170,52 @@ func main() {
 	}
 
 	slog.Info("server stopped")
+}
+
+// publicRoutes holds the handlers mounted under /api/public. Kept as plain
+// handler funcs so the route layout (and its rate limiting) can be tested
+// without a database.
+type publicRoutes struct {
+	GetShareInfo         http.HandlerFunc
+	RequestProlongation  http.HandlerFunc
+	ValidatePassword     http.HandlerFunc
+	StartPlayback        http.HandlerFunc
+	GetShareEpisodes     http.HandlerFunc
+	StartEpisodePlayback http.HandlerFunc
+	ServeImage           http.HandlerFunc
+	Heartbeat            http.HandlerFunc
+	FinishPlayback       http.HandlerFunc
+	ServeStream          http.HandlerFunc
+}
+
+func mountPublicRoutes(r chi.Router, cfg *config.Config, h publicRoutes) {
+	r.Route("/api/public", func(r chi.Router) {
+		// Share-token endpoints are guessable and cheap to abuse, so they are
+		// rate limited per client IP.
+		r.Group(func(r chi.Router) {
+			r.Use(httprate.LimitByIP(cfg.RateLimitRequests, cfg.RateLimitWindow))
+
+			r.Get("/shares/{token}", h.GetShareInfo)
+			r.Post("/shares/{token}/prolongation-request", h.RequestProlongation)
+			r.Post("/shares/{token}/password", h.ValidatePassword)
+			r.Post("/shares/{token}/play", h.StartPlayback)
+			r.Get("/shares/{token}/episodes", h.GetShareEpisodes)
+			r.Post("/shares/{token}/episodes/{episodeId}/play", h.StartEpisodePlayback)
+
+			// Image proxy
+			r.Get("/images/{token}/{type}", h.ServeImage)
+		})
+
+		// Session endpoints are keyed by an unguessable session UUID and are
+		// NOT rate limited: an HLS player fetches a burst of segments after a
+		// seek or on startup (easily 20+ requests per second), which blew
+		// through the per-IP budget and returned 429s mid-playback. Heartbeats
+		// share the viewer's IP with those segment fetches, so they must be
+		// exempt too or the session times out while the player is busy.
+		r.Post("/sessions/{sessionId}/heartbeat", h.Heartbeat)
+		r.Post("/sessions/{sessionId}/finish", h.FinishPlayback)
+		r.Get("/stream/{sessionId}/*", h.ServeStream)
+	})
 }
 
 func parseLogLevel(s string) slog.Level {

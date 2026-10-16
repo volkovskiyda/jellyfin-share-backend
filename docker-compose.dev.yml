@@ -1,5 +1,3 @@
-version: '3.8'
-
 # Development environment with hot reload
 # Usage: docker-compose -f docker-compose.dev.yml up
 

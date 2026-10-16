@@ -1,5 +1,3 @@
-version: '3.8'
-
 # =============================================================================
 # PRODUCTION DOCKER COMPOSE
 # Usage: docker-compose up -d

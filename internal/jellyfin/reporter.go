@@ -71,8 +71,6 @@ type Activity struct {
 	// fetches do not know either and leave them nil.
 	PositionSeconds *int64
 	IsPaused        *bool
-	// DirectStream marks a remux-only ("Original" quality) stream.
-	DirectStream bool
 }
 
 // Reporter mirrors share playback into Jellyfin sessions by calling the
@@ -101,7 +99,6 @@ type reportedSession struct {
 	deviceName string
 	itemID     string
 	viewerIP   string
-	playMethod string
 
 	positionTicks int64
 	isPaused      bool
@@ -121,7 +118,6 @@ type sessionSnapshot struct {
 	deviceName    string
 	itemID        string
 	viewerIP      string
-	playMethod    string
 	positionTicks int64
 	isPaused      bool
 }
@@ -188,11 +184,6 @@ func (r *Reporter) Playing(a Activity) {
 			// Nothing to report yet; wait for an activity that names the item.
 			r.mu.Unlock()
 			return
-		}
-		if a.DirectStream {
-			s.playMethod = "DirectStream"
-		} else if s.playMethod == "" {
-			s.playMethod = "Transcode"
 		}
 		// The device name is fixed for the lifetime of a Jellyfin session,
 		// so derive it from the best information known at start time.
@@ -368,7 +359,6 @@ func (s *reportedSession) snapshot() sessionSnapshot {
 		deviceName:    s.deviceName,
 		itemID:        s.itemID,
 		viewerIP:      s.viewerIP,
-		playMethod:    s.playMethod,
 		positionTicks: s.positionTicks,
 		isPaused:      s.isPaused,
 	}
@@ -408,7 +398,14 @@ func (snap sessionSnapshot) body() playbackInfo {
 		PositionTicks: snap.positionTicks,
 		IsPaused:      snap.isPaused,
 		CanSeek:       true,
-		PlayMethod:    snap.playMethod,
+		// Every share stream is an ffmpeg job on Jellyfin's side (a remux at
+		// worst), so it is always a Transcode. Jellyfin validates the claim
+		// against the transcoding job registered for PlaySessionId and
+		// downgrades it to DirectPlay when none exists yet, which is why the
+		// first report must come after the variant playlist started the job.
+		// Claiming anything but Transcode makes Jellyfin drop the
+		// TranscodingInfo on every progress report.
+		PlayMethod: "Transcode",
 	}
 }
 

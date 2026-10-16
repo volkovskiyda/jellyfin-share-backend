@@ -106,21 +106,25 @@ func (p *StreamProxy) ServeStream(w http.ResponseWriter, r *http.Request) {
 	// can register the TranscodingJob for this viewer)
 	jellyfinURL := p.buildJellyfinStreamURL(itemID, path, r.URL.RawQuery, sessionIDStr)
 
-	// Mirror the viewer into Jellyfin's session list. The master playlist
-	// is the first thing a player fetches, so it carries the start; segment
-	// fetches keep the session alive for players that never heartbeat.
-	p.reporter.Playing(jellyfin.Activity{
-		SessionID:    sessionID,
-		ShareID:      share.ID,
-		ShareToken:   share.PublicToken,
-		ItemID:       itemID,
-		UserAgent:    r.UserAgent(),
-		ViewerIP:     middleware.GetClientIP(r.Context()),
-		DirectStream: path == "master.m3u8" && r.URL.Query().Get("DirectPlay") == "true",
-	})
-
 	// Proxy the request
 	p.proxyRequest(w, r, jellyfinURL, sessionIDStr)
+
+	// Mirror the viewer into Jellyfin's session list, after the proxied
+	// request so the first report follows the variant playlist that starts
+	// Jellyfin's transcoding job (a start reported before the job exists is
+	// recorded as DirectPlay). The master playlist is only a manifest and
+	// never starts a job, so it is not reported. Segment fetches keep the
+	// session alive for players that never heartbeat.
+	if path != "master.m3u8" {
+		p.reporter.Playing(jellyfin.Activity{
+			SessionID:  sessionID,
+			ShareID:    share.ID,
+			ShareToken: share.PublicToken,
+			ItemID:     itemID,
+			UserAgent:  r.UserAgent(),
+			ViewerIP:   middleware.GetClientIP(r.Context()),
+		})
+	}
 }
 
 func (p *StreamProxy) buildJellyfinStreamURL(itemID, path, query, playSessionID string) string {

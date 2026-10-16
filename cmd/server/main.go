@@ -80,7 +80,7 @@ func main() {
 		if cfg.JellyfinUsername != "" {
 			identity = "user " + cfg.JellyfinUsername
 		}
-		slog.Info("jellyfin session reporting enabled", "as", identity, "idleStop", cfg.SessionIdleStop, "forwardViewerIP", cfg.ForwardViewerIP)
+		slog.Info("jellyfin session reporting enabled", "as", identity, "idleStop", cfg.SessionIdleStop.String(), "forwardViewerIP", cfg.ForwardViewerIP)
 	} else {
 		slog.Info("jellyfin session reporting disabled")
 	}

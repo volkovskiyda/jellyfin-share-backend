@@ -116,7 +116,7 @@ func TestStartProgressStopWithApiKey(t *testing.T) {
 
 	// Segment fetches without an item are ignored until the item is known.
 	r.Playing(Activity{SessionID: id})
-	r.Playing(Activity{SessionID: id, ItemID: "item1", ShareToken: "7abcfa1ffafd", UserAgent: "VLC/3.0.20 LibVLC/3.0.20", ViewerIP: "198.51.100.9", DirectStream: true})
+	r.Playing(Activity{SessionID: id, ItemID: "item1", ShareToken: "7abcfa1ffafd", UserAgent: "VLC/3.0.20 LibVLC/3.0.20", ViewerIP: "198.51.100.9"})
 	calls := f.waitFor(t, 1)
 	if calls[0].path != "/Sessions/Playing" {
 		t.Fatalf("first call = %s, want /Sessions/Playing", calls[0].path)
@@ -127,7 +127,7 @@ func TestStartProgressStopWithApiKey(t *testing.T) {
 	if calls[0].xff != "198.51.100.9" {
 		t.Fatalf("X-Forwarded-For = %q", calls[0].xff)
 	}
-	if calls[0].body["ItemId"] != "item1" || calls[0].body["PlaySessionId"] != id.String() || calls[0].body["PlayMethod"] != "DirectStream" {
+	if calls[0].body["ItemId"] != "item1" || calls[0].body["PlaySessionId"] != id.String() || calls[0].body["PlayMethod"] != "Transcode" {
 		t.Fatalf("start body = %+v", calls[0].body)
 	}
 

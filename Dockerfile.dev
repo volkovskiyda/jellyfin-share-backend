@@ -28,5 +28,7 @@ WORKDIR /workspace
 COPY go.mod ./
 RUN go mod download
 
-# Default command: run both backend with hot reload and frontend dev server
-CMD ["sh", "-c", "cd /workspace/web && npm install && npm run dev & cd /workspace && air"]
+# Default command: run both backend with hot reload and frontend dev server.
+# Vite binds to localhost by default, which the published port 5173 cannot
+# reach from outside the container, so listen on all interfaces here.
+CMD ["sh", "-c", "cd /workspace/web && npm install && npm run dev -- --host 0.0.0.0 & cd /workspace && air"]

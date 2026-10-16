@@ -25,7 +25,7 @@
       }
     }
   },
-  "forwardPorts": [8080, 5173, 5432],
+  "forwardPorts": [8097, 5173, "postgres:5432"],
   "postCreateCommand": "cd /workspace && go mod download && cd web && npm install",
   "remoteUser": "vscode"
 }
